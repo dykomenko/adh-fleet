@@ -282,7 +282,7 @@ if grep -q '__PASS_HASH__' "$APP_DIR/conf/AdGuardHome.yaml"; then
 fi
 
 # --- 5. запуск --------------------------------------------------------------
-docker compose -f "$APP_DIR/docker-compose.yml" up -d
+docker compose -f "$APP_DIR/docker-compose.yml" up -d --pull always
 
 # --- 6. системный резолвер ноды направляется на AGH -------------------------
 # Одна из двух половин, нужных для фильтрации клиентского трафика.

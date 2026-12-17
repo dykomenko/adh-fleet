@@ -443,7 +443,7 @@
       <span class="part-note">то, что действительно набирается</span>
     </div>
 
-    <p>Четыре команды покрывают всю повседневную работу с парком. Остальное в этом документе — разовая настройка origin и разбор поломок, читается по надобности.</p>
+    <p>Пять команд покрывают всю повседневную работу с парком. Остальное в этом документе — разовая настройка origin и разбор поломок, читается по надобности.</p>
 
     <div class="cmd replica">
       <div class="cmd-head">
@@ -452,7 +452,16 @@
       </div>
 <pre>NB_KEY_REPLICA='...' AGH_PASS_HASH='...' \
   bash &lt;(curl -fsSL https://raw.githubusercontent.com/dykomenko/adh-fleet/main/install.sh) HK01</pre>
-      <p class="cmd-note">Меняется только имя в конце. Значения — из <code class="inl">.env</code> под теми же именами. После этого остаётся один ручной шаг: убрать секцию <code class="inl">dns</code> из конфига Xray в панели Remnawave.</p>
+      <p class="cmd-note">Скачивает latest и включает защиту DNS при настройке резолвера. Только для новой ноды. Меняется только имя в конце. Значения — из <code class="inl">.env</code> под теми же именами. После этого остаётся один ручной шаг: убрать секцию <code class="inl">dns</code> из конфига Xray в панели Remnawave.</p>
+    </div>
+
+    <div class="cmd">
+      <div class="cmd-head">
+        <h3>Обновить одну реплику до latest и добавить резервный DNS</h3>
+        <span class="cmd-where">на самой реплике, root</span>
+      </div>
+<pre>curl -fsSL https://raw.githubusercontent.com/dykomenko/adh-fleet/main/node/update-replica.sh -o /root/adh-update.sh &amp;&amp; bash /root/adh-update.sh --latest</pre>
+      <p class="cmd-note"><strong>Короткий перерыв в работе AdGuard.</strong> Сохранит конфигурацию в /root/adh-backup-*, скачает latest, пересоздаст только AdGuard и проверит DNS. При неудачной проверке попробует вернуть старый образ и YAML. Без <code>--latest</code> установит только защиту без перезапуска. При отказе AGH запросы временно уходят на резерв без фильтрации. Для стандартного remnawave/node с локальным DNS. На origin не запускать.</p>
     </div>
 
     <div class="cmd">
