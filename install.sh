@@ -29,8 +29,8 @@
 # при рестартах, и привязка к его адресу означала бы, что AGH не стартует,
 # если туннель поднялся позже. Доступ ограничивает firewall, а не bind-адрес.
 #
-# Фильтры, апстримы и правила сюда не прописываются — приедут с origin.
-# Скрипт идемпотентен: повторный запуск безопасен.
+# Фильтры и правила сюда не прописываются — приедут с origin.
+# Параметры DNS остаются локальными.
 
 set -euo pipefail
 
@@ -295,8 +295,24 @@ docker compose -f "$APP_DIR/docker-compose.yml" up -d
 #
 # Делается ПОСЛЕ старта контейнера: переключить резолвер на ещё не поднятый
 # AGH означало бы оставить ноду без DNS посреди установки.
+resolver_ready=0
 if [[ "${SKIP_RESOLV:-}" != "1" ]]; then
-  command -v dig >/dev/null || apt-get install -y -qq dnsutils >/dev/null 2>&1 || true
+  fallback="${AGH_RESOLV_FALLBACK-1.1.1.1}"
+  if ! command -v dig >/dev/null || ! command -v python3 >/dev/null; then
+    apt-get install -y -qq dnsutils python3
+  fi
+  if [[ -n "$fallback" ]]; then
+    fallback="$(python3 -c 'import ipaddress,sys; print(ipaddress.ip_address(sys.argv[1]))' "$fallback")"
+    guard_tmp="$(mktemp -d)"
+    for ext in py service timer; do
+      curl -fsSL "$REPO/node/adh-dns-guard.$ext" -o "$guard_tmp/adh-dns-guard.$ext"
+    done
+    install -m 755 "$guard_tmp/adh-dns-guard.py" /usr/local/sbin/
+    install -m 644 "$guard_tmp"/adh-dns-guard.{service,timer} /etc/systemd/system/
+    rm -f "$guard_tmp"/adh-dns-guard.{py,service,timer}
+    rmdir "$guard_tmp"
+    systemctl daemon-reload
+  fi
 
   # Адрес моста нужен ДО проверки готовности: проверяем именно тот адрес,
   # на который потом будет указывать resolv.conf, а не 127.0.0.1.
@@ -308,10 +324,10 @@ if [[ "${SKIP_RESOLV:-}" != "1" ]]; then
   DOCKER_GW="$(ip -4 addr show docker0 2>/dev/null | grep -oE 'inet [0-9.]+' | awk '{print $2}' | head -1)"
   [[ -n "$DOCKER_GW" ]] || DOCKER_GW="$(docker network inspect bridge \
     -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}' 2>/dev/null)"
-  if [[ -z "$DOCKER_GW" ]]; then
-    DOCKER_GW=127.0.0.1
-    echo "адрес docker-моста не определён — контейнеры останутся без AGH" >&2
-  fi
+  [[ -n "$DOCKER_GW" && "$DOCKER_GW" != "$fallback" ]] || {
+    echo "Нужны адрес Docker-моста и отдельный резервный DNS" >&2
+    exit 1
+  }
 
   # Непустой ответ, а не только код возврата: REFUSED и SERVFAIL тоже дают 0.
   agh_ready=""
@@ -326,7 +342,6 @@ if [[ "${SKIP_RESOLV:-}" != "1" ]]; then
     # Символьная ссылка заменяется обычным файлом: пока /etc/resolv.conf
     # указывает на каталог systemd-resolved, содержимое перезапишется.
     cp -a /etc/resolv.conf /etc/resolv.conf.adh-backup 2>/dev/null || true
-    rm -f /etc/resolv.conf
     # Резолвер указывает на адрес docker-моста, а не на 127.0.0.1.
     #
     # Docker при наследовании resolv.conf хоста выбрасывает loopback-адреса
@@ -338,13 +353,22 @@ if [[ "${SKIP_RESOLV:-}" != "1" ]]; then
     #
     # Запасной резолвер обязателен: с единственным адресом падение AGH
     # оставляет ноду без DNS целиком.
+    tmp_resolv="$(mktemp /etc/resolv.conf.XXXXXX)"
     {
+      [[ -z "$fallback" ]] || echo "# managed-by: adh-dns-guard $DOCKER_GW $fallback"
       echo "nameserver $DOCKER_GW"
-      [[ -n "${AGH_RESOLV_FALLBACK-1.1.1.1}" ]] && echo "nameserver ${AGH_RESOLV_FALLBACK-1.1.1.1}"
+      [[ -z "$fallback" ]] || echo "nameserver $fallback"
       echo 'options timeout:1 attempts:1'
-    } > /etc/resolv.conf
+    } > "$tmp_resolv"
+    chmod 644 "$tmp_resolv"
+    mv -fT "$tmp_resolv" /etc/resolv.conf
 
     if getent hosts example.com >/dev/null 2>&1; then
+      resolver_ready=1
+      if [[ -n "$fallback" ]]; then
+        rm -f /run/adh-dns-guard
+        systemctl enable --now adh-dns-guard.timer
+      fi
       echo "системный резолвер переключён на AGH"
     else
       echo "резолвинг через AGH не заработал — возвращаю прежний resolv.conf" >&2
@@ -378,8 +402,8 @@ fi
 # На ноде, где контейнеры подняты раньше установки AGH, правка resolv.conf
 # хоста до них не доходит — они продолжают резолвить мимо фильтров, и это
 # выглядит как «не применилось». Правим на месте, без пересоздания.
-if curl -fsSL "$REPO/node/adh-live-resolv.sh" -o /tmp/adh-live-resolv.sh; then
-  bash /tmp/adh-live-resolv.sh || true
+if [[ "${resolver_ready:-}" == 1 ]] && curl -fsSL "$REPO/node/adh-live-resolv.sh" -o /tmp/adh-live-resolv.sh; then
+  ADH_DNS_FALLBACK="$fallback" bash /tmp/adh-live-resolv.sh || true
   rm -f /tmp/adh-live-resolv.sh
 fi
 

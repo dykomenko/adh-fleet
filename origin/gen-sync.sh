@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Собирает sync.yaml по составу группы agh-replica в оверлее.
-# Живёт на origin в /opt/agh-sync/gen-sync.sh, запускается кроном раз в час.
+# Живёт на origin в /opt/agh-sync/gen-sync.sh, запускается кроном раз в 15 минут.
 # Это то, из-за чего добавление ноды не требует правок на origin.
 #
 # Синхронизатор перезапускается только если состав реально изменился.
@@ -10,6 +10,8 @@
 set -euo pipefail
 
 DIR=/opt/agh-sync
+exec 9>"$DIR/.gen.lock"
+flock -w 15 9 || exit 1
 OUT="$DIR/sync.yaml"
 PASS_FILE="$DIR/admin.pass"
 GROUP=agh-replica
@@ -68,6 +70,8 @@ umask 077
       done
 
   printf '\nfeatures:\n'
+  # Не вызывать /control/dns_config на работающих репликах.
+  printf '  dns:\n    serverConfig: false\n'
   printf '  dhcp:\n'
   printf '    serverConfig: false\n'
   printf '    staticLeases: false\n'
@@ -83,14 +87,20 @@ if ! grep -q '^  - url:' "$OUT.new"; then
   echo "Если пиры есть, а список пуст — пришлите вывод:" >&2
   echo "  netbird status --json | jq '.peers.details'" >&2
   rm -f "$OUT.new"
-  exit 1
+  exit 3
 fi
 
+# Файл монтируется отдельно. После mv нужен новый bind mount.
+changed=0
 if cmp -s "$OUT.new" "$OUT" 2>/dev/null; then
   rm -f "$OUT.new"
-  exit 0
+else
+  touch "$DIR/.pending-sync"
+  mv "$OUT.new" "$OUT"
+  changed=1
 fi
-
-mv "$OUT.new" "$OUT"
-docker restart agh-sync >/dev/null 2>&1 || true
-echo "состав реплик изменился: $(grep -c '^  - url:' "$OUT") шт. — источник: $SOURCE"
+if [[ "$changed" == 1 || -f "$DIR/.pending-sync" || "${1:-}" == --now ]]; then
+  docker compose -f "$DIR/docker-compose.yml" up -d --force-recreate --no-deps agh-sync
+  rm -f "$DIR/.pending-sync"
+  echo "реплик в конфиге: $(grep -c '^  - url:' "$OUT") — источник: $SOURCE"
+fi

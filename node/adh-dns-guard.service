@@ -1,0 +1,10 @@
+[Unit]
+Description=Prefer a responsive DNS resolver for ADH and RemnaNode
+After=docker.service network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/adh-dns-guard.py
+TimeoutStartSec=25
+NoNewPrivileges=yes
+PrivateTmp=yes

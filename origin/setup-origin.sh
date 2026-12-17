@@ -46,16 +46,6 @@ curl -fsSL "$REPO/origin/gen-sync.sh"        -o "$DIR/gen-sync.sh"
 curl -fsSL "$REPO/origin/sync-now.sh"        -o "$DIR/sync-now.sh"
 chmod 700 "$DIR/gen-sync.sh" "$DIR/sync-now.sh"
 
-echo "собираю список реплик..."
-"$DIR/gen-sync.sh" || {
-  echo
-  echo "список реплик пуст — это нормально, если реплик ещё нет." >&2
-  echo "поднимите первую ноду и запустите $DIR/sync-now.sh" >&2
-  exit 0
-}
-
-docker compose -f "$DIR/docker-compose.yml" up -d
-
 # Каждые 15 минут: адреса в оверлее меняются при переподключении нод,
 # и список реплик собирается по ним. Реже — и выпавшая нода останется
 # без фильтров надолго. Контейнер перезапускается только когда состав
@@ -67,6 +57,14 @@ CRON
 chmod 644 /etc/cron.d/agh-sync-gen
 
 echo
+"$DIR/gen-sync.sh" --now || {
+  rc=$?
+  if [[ "$rc" == 3 && ! -e "$DIR/sync.yaml" ]]; then
+    echo "Установлен cron. После подключения первой реплики запустите $DIR/sync-now.sh"
+    exit 0
+  fi
+  exit "$rc"
+}
 echo "origin готов"
 echo "  реплик в конфиге: $(grep -c '^  - url:' "$DIR/sync.yaml")"
 echo "  ручной прогон:    $DIR/sync-now.sh"

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check AdGuard DNS availability
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=10s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

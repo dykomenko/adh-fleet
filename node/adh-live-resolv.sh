@@ -59,6 +59,8 @@ while IFS=$'\t' read -r name image; do
   printf '%s\t%s\n' "$name" "$image" | grep -qEi "$EXCLUDE" && continue
   printf '%s\t%s\n' "$name" "$image" | grep -qEi "$MATCH" || continue
 
+  # Уважаем явно заданный DNS и сетевые пространства других контейнеров.
+  [[ "$(docker inspect "$name" -f '{{.HostConfig.NetworkMode}}:{{if .HostConfig.Dns}}custom{{end}}' 2>/dev/null)" == host: ]] || continue
   path="$(docker inspect "$name" -f '{{.ResolvConfPath}}' 2>/dev/null)"
   if [[ -z "$path" || ! -f "$path" ]]; then
     echo "! $name: resolv.conf контейнера не найден — пропускаю" >&2
