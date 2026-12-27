@@ -331,11 +331,8 @@ if [[ "${SKIP_RESOLV:-}" != "1" ]]; then
 
   # Непустой ответ, а не только код возврата: REFUSED и SERVFAIL тоже дают 0.
   agh_ready=""
-  for attempt in $(seq 1 20); do
-    if [[ $attempt == 4 && -n "$fallback" ]]; then
-      python3 -I /usr/local/sbin/adh-dns-guard.py --try-egress "$fallback" || true
-    fi
-    if dig +short +time=1 +tries=1 @"$DOCKER_GW" example.com 2>/dev/null | grep -Eq '^[1-9][0-9]{0,2}\.[0-9]+\.[0-9]+\.[0-9]+$'; then
+  for _ in $(seq 1 20); do
+    if [[ -n "$(dig +short +time=1 +tries=1 @"$DOCKER_GW" example.com 2>/dev/null)" ]]; then
       agh_ready=1; break
     fi
     sleep 1

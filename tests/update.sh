@@ -8,7 +8,7 @@ mkdir -p "$T"/{bin,units,app/conf,backups}
 sed -e 's/\$EUID == 0/1 == 1/' -e 's|/opt/adguardhome|'"$T"'/app|g;s|/root/adh-backup-|'"$T"'/backups/adh-|g;s|/run/adh-|'"$T"'/adh-|g;s|/usr/local/sbin/|'"$T"'/bin/|g;s|/etc/systemd/system/|'"$T"'/units/|g;s|/etc/resolv.conf|'"$T"'/resolv|g' node/update-replica.sh > "$T/update.sh"
 mkdir "$T/node"
 cp node/adh-dns-guard.{service,timer} "$T/node/"
-sed "s|/etc/resolv.conf|$T/resolv|;s|/run/adh-|$T/adh-|g" node/adh-dns-guard.py > "$T/node/adh-dns-guard.py"
+sed "s|/etc/resolv.conf|$T/resolv|" node/adh-dns-guard.py > "$T/node/adh-dns-guard.py"
 export REPO="file://$T"
 echo 'initial' > "$T/app/conf/AdGuardHome.yaml"
 printf 'nameserver 127.0.0.2\n' > "$T/resolv"
@@ -30,10 +30,6 @@ esac
 MOCK
 printf '#!/bin/sh\necho 1.1.1.1\n' > "$T/bin/dig"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/systemctl"
-printf '#!/bin/sh\nexit 0\n' > "$T/bin/iptables"
-echo '{"dev":"eth0","prefsrc":"10.0.0.2"}' > "$T/route"
-printf '#!/bin/sh\necho "[ $(cat "$T/route") ]"\n' > "$T/bin/ip"
-chmod +x "$T/bin/"{ip,iptables}
 cat > "$T/bin/curl" <<'MOCK'
 #!/bin/bash
 [[ "$4" == file://"$T"/node/* && "$5" == -o ]] || exit 1

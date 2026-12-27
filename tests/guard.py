@@ -23,7 +23,6 @@ def mock(*args):
 
 
 g.run = mock
-g.egress = lambda *args: None  # tested separately in egress.py
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     g.HOST, g.STATE = root / "host", root / "state"

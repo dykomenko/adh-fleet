@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Existing replicas only. No setup keys, NetBird or VPN restarts.
+# Existing replicas only. No setup keys, NetBird, firewall or VPN restarts.
 set -euo pipefail
 umask 077
 [[ $EUID == 0 && ! -d /opt/agh-sync ]] || { echo "Только для реплики, от root" >&2; exit 1; }
@@ -51,17 +51,12 @@ gw = next((x for x in ns if x in (bridge,"127.0.0.2")),None)
 if not gw:
     sys.exit("Не найден локальный адрес AGH, настройки оставлены без изменений")
 fb = next((x for x in ns if x!=gw),"1.1.1.1")
-if fb == gw or fb in (bridge,'127.0.0.2') or not g.ip_address(fb).is_global:
-    sys.exit("Недопустимый резервный DNS")
-fb_ok = g.healthy(fb)
-if not fb_ok and len(ns) != 2:
-    sys.exit("Не добавляю недоступный резервный DNS")
-if not fb_ok:
-    print("Резервный DNS недоступен. Сохраняю пару и включаю проверку исходящего IP.", file=sys.stderr)
+if fb == gw or fb in (bridge,'127.0.0.2') or not g.ip_address(fb).is_global or not g.healthy(fb):
+    sys.exit("Нет рабочего внешнего резерва")
 marker = g.MARK + gw + " " + fb
 if g.MARK in text and not text.startswith(marker+"\n"):
     sys.exit("Другая конфигурация защиты")
-bypass = fb_ok and (not g.healthy(gw) or ns[0]==fb)
+bypass = not g.healthy(gw) or ns[0]==fb
 order = [fb,gw] if bypass else [gw,fb]
 paths = list(g.targets())
 if len(paths)<2:
@@ -71,7 +66,7 @@ for i,path in enumerate(paths):
     if path.is_symlink() or not path.is_file():
         sys.exit("Неожиданный тип файла DNS")
     raw = path.read_text()
-    if servers(raw) not in ([gw],[gw,fb],[fb,gw]) or (not fb_ok and servers(raw)!=ns):
+    if servers(raw) not in ([gw],[gw,fb],[fb,gw]):
         sys.exit("В контейнере другие DNS, остановка")
     lines = raw.splitlines()
     ix = [n for n,s in enumerate(lines) if re.fullmatch(r"nameserver +\S+",s)]
@@ -104,17 +99,11 @@ rm -f /run/adh-dns-guard
 systemctl daemon-reload
 systemctl enable --now adh-dns-guard.timer
 systemctl is-active --quiet adh-dns-guard.timer
-try_egress() {
-  local fb
-  fb=$(awk 'NR==1 && $2=="managed-by:" {print $5}' /etc/resolv.conf)
-  [[ -z "$fb" ]] || python3 -I /usr/local/sbin/adh-dns-guard.py --try-egress "$fb" || true
-}
 if [[ ${1:-} == --latest ]]; then
   # Only AGH is recreated. Do not start dependencies or change the VPN stack.
   ok=0
   if docker compose up -d --no-deps --force-recreate --pull never adguardhome; then
-    for attempt in {1..15}; do
-      if [[ $attempt == 4 ]]; then try_egress; fi
+    for _ in {1..15}; do
       if (cd "$tmp" && python3 -c 'import guard,sys; sys.exit(not guard.healthy(sys.argv[1]))' "$gw"); then
         ok=1; break
       fi
@@ -127,7 +116,6 @@ if [[ ${1:-} == --latest ]]; then
     cp -a "$backup/conf/AdGuardHome.yaml" conf/AdGuardHome.yaml
     docker image tag "$old" adguard/adguardhome:latest
     docker compose up -d --no-deps --pull never --force-recreate adguardhome
-    try_egress
     exit 1
   fi
 fi
